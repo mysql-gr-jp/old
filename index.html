@@ -541,83 +541,84 @@
     </div>
 
     <script>
-      (function() {
-        const RSS_FEEDS = [
-          "https://bsky.app/profile/did:plc:vuh6phslh7mayc523xghtv3m/rss",
-        ];
-        const MAX_ITEMS = 5;
-        const UPDATE_INTERVAL = 10 * 60 * 1000;
-        const PROXY = "https://api.rss2json.com/v1/api.json?rss_url=";
+// mysql.gr.jp Bluesky表示欄の置き換え用スクリプト
+// 既存の <script>（RSS_FEEDS / rss2json を使っているもの）を丸ごとこれに差し替える。
+// Bluesky公式の公開APIを直接叩くため、中継サービスのキャッシュ遅延がなくなる。
+(function () {
+  const ACTOR = "mysqlmyna.bsky.social";
+  const MAX_ITEMS = 5;
+  const UPDATE_INTERVAL = 10 * 60 * 1000;
+  const API =
+    "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed" +
+    `?actor=${encodeURIComponent(ACTOR)}&limit=20&filter=posts_no_replies`;
 
-        async function loadRSS() {
-          const list = document.getElementById("rss-list");
-          if (!list) return;
+  async function loadFeed() {
+    const list = document.getElementById("rss-list");
+    if (!list) return;
 
-          try {
-            const results = await Promise.all(
-              RSS_FEEDS.map(async url => {
-                const response = await fetch(PROXY + encodeURIComponent(url));
-                if (!response.ok) throw new Error("取得失敗");
-                const data = await response.json();
-                if (data.status !== "ok") throw new Error("RSSエラー");
-                return data.items || [];
-              })
-            );
+    try {
+      const response = await fetch(API);
+      if (!response.ok) throw new Error("取得失敗");
+      const data = await response.json();
 
-            const items = results.flat()
-              .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
-              .slice(0, MAX_ITEMS);
+      const items = (data.feed || [])
+        .filter(entry => !entry.reason) // リポストを除外
+        .map(entry => {
+          const post = entry.post;
+          const rkey = post.uri.split("/").pop();
+          return {
+            link: `https://bsky.app/profile/${post.author.handle}/post/${rkey}`,
+            pubDate: post.record.createdAt,
+            text: post.record.text || "",
+          };
+        })
+        .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
+        .slice(0, MAX_ITEMS);
 
-            if (!items.length) {
-              list.innerHTML = '<div class="news-empty">現在表示できるお知らせはありません。</div>';
-              return;
-            }
+      if (!items.length) {
+        list.innerHTML = '<div class="news-empty">現在表示できるお知らせはありません。</div>';
+        return;
+      }
 
-            list.innerHTML = "";
+      list.innerHTML = "";
 
-            items.forEach(item => {
-              const link = document.createElement("a");
-              link.className = "news-item";
-              link.href = item.link;
-              link.target = "_blank";
-              link.rel = "noopener noreferrer";
+      items.forEach(item => {
+        const link = document.createElement("a");
+        link.className = "news-item";
+        link.href = item.link;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
 
-              const date = new Date(item.pubDate);
-              const dateText = isNaN(date.getTime())
-                ? ""
-                : `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
+        const date = new Date(item.pubDate);
+        const dateText = isNaN(date.getTime())
+          ? ""
+          : `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
 
-              const dateEl = document.createElement("div");
-              dateEl.className = "news-item-date";
-              dateEl.textContent = dateText;
+        const dateEl = document.createElement("div");
+        dateEl.className = "news-item-date";
+        dateEl.textContent = dateText;
 
-              const rawText = (item.description || item.title || "")
-                .replace(/<[^>]*>/g, " ")
-                .replace(/&nbsp;/g, " ")
-                .replace(/\s+/g, " ")
-                .trim();
+        const textEl = document.createElement("div");
+        textEl.className = "news-item-text";
+        textEl.textContent = item.text.replace(/\s+/g, " ").trim() || "詳細を見る（Blueskyへ）";
 
-              const textEl = document.createElement("div");
-              textEl.className = "news-item-text";
-              textEl.textContent = rawText || "詳細を見る（Blueskyへ）";
+        link.append(dateEl, textEl);
+        list.appendChild(link);
+      });
+    } catch (error) {
+      console.error("Bluesky取得エラー:", error);
+      list.innerHTML = `
+        <div class="news-error">
+          お知らせの取得に失敗しました。<br>
+          最新情報は <a href="https://bsky.app/profile/mysqlmyna.bsky.social" target="_blank" rel="noopener noreferrer">Bluesky公式アカウント</a> をご確認ください。
+        </div>
+      `;
+    }
+  }
 
-              link.append(dateEl, textEl);
-              list.appendChild(link);
-            });
-          } catch (error) {
-            console.error("RSS取得エラー:", error);
-            list.innerHTML = `
-              <div class="news-error">
-                お知らせの取得に失敗しました。<br>
-                最新情報は <a href="https://bsky.app/profile/mysqlmyna.bsky.social" target="_blank" rel="noopener noreferrer">Bluesky公式アカウント</a> をご確認ください。
-              </div>
-            `;
-          }
-        }
-
-        loadRSS();
-        setInterval(loadRSS, UPDATE_INTERVAL);
-      })();
+  loadFeed();
+  setInterval(loadFeed, UPDATE_INTERVAL);
+})();
     </script>
   </body>
 </html>
